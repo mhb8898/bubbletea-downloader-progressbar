@@ -70,19 +70,22 @@ func runDownloads(p *tea.Program, files []fileSpec) {
 	}
 
 	// let the user admire the completed state for a moment, then quit
-	time.Sleep(2 * time.Second)
+	time.Sleep(1500 * time.Millisecond)
 	p.Send(dl.QuitMsg{})
 }
 
 // simulateWorker pretends to download `total` bytes in random-sized pieces.
+// Piece size is scaled so each worker finishes in ~10–14s regardless of total.
 func simulateWorker(p *tea.Program, fileID string, workerID int, total int64) {
-	// give each worker a slightly different speed for realism
-	speedFactor := 0.5 + rand.Float64()*1.5
+	speedFactor := 0.6 + rand.Float64()*0.8 // 0.6–1.4
+	// target ~10s of work at ~13 ticks/sec → avg piece ≈ total/130
+	avgPiece := float64(total) / 130.0
 	var downloaded int64
 	for downloaded < total {
-		// 100–800 KiB chunk per tick, scaled by speedFactor
-		piece := int64((100 + rand.Intn(700)) * 1024)
-		piece = int64(float64(piece) * speedFactor)
+		piece := int64(avgPiece * (0.5 + rand.Float64()) * speedFactor)
+		if piece < 1024 {
+			piece = 1024
+		}
 		if downloaded+piece > total {
 			piece = total - downloaded
 		}
@@ -93,7 +96,6 @@ func simulateWorker(p *tea.Program, fileID string, workerID int, total int64) {
 			Downloaded: downloaded,
 			ChunkTotal: total,
 		})
-		// 30–120ms between updates
-		time.Sleep(time.Duration(30+rand.Intn(90)) * time.Millisecond)
+		time.Sleep(time.Duration(40+rand.Intn(60)) * time.Millisecond)
 	}
 }
