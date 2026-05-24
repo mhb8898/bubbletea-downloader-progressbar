@@ -36,14 +36,15 @@ const (
 
 // fileState is the per-file internal state.
 type fileState struct {
-	id         string
-	name       string
-	size       int64
-	workers    int
-	downloaded []int64 // cumulative bytes per worker
-	chunkTotal []int64 // optional per-worker chunk size
-	status     FileStatus
-	err        error
+	id          string
+	name        string
+	size        int64
+	workers     int
+	downloaded  []int64 // cumulative bytes per worker
+	chunkTotal  []int64 // per-worker chunk size (may be 0 if unknown)
+	chunkOffset []int64 // per-worker start offset in the file
+	status      FileStatus
+	err         error
 
 	// speed tracking
 	samples []sample
@@ -122,6 +123,7 @@ type Model struct {
 	showWorkers    bool
 	workerBarWidth int
 	refreshRate    time.Duration
+	barMode        BarMode
 	styles         Styles
 
 	order []string              // file IDs in insertion order
@@ -190,14 +192,35 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		f := &fileState{
-			id:         msg.ID,
-			name:       msg.Name,
-			size:       msg.Size,
-			workers:    msg.Workers,
-			downloaded: make([]int64, msg.Workers),
-			chunkTotal: make([]int64, msg.Workers),
-			status:     StatusActive,
-			startAt:    time.Now(),
+			id:          msg.ID,
+			name:        msg.Name,
+			size:        msg.Size,
+			workers:     msg.Workers,
+			downloaded:  make([]int64, msg.Workers),
+			chunkTotal:  make([]int64, msg.Workers),
+			chunkOffset: make([]int64, msg.Workers),
+			status:      StatusActive,
+			startAt:     time.Now(),
+		}
+		// Apply explicit chunk layout if provided.
+		if len(msg.Chunks) == msg.Workers {
+			for i, c := range msg.Chunks {
+				f.chunkOffset[i] = c.Offset
+				f.chunkTotal[i] = c.Size
+			}
+		} else if msg.Size > 0 {
+			// Default: even contiguous split.
+			base := msg.Size / int64(msg.Workers)
+			var off int64
+			for i := 0; i < msg.Workers; i++ {
+				f.chunkOffset[i] = off
+				if i == msg.Workers-1 {
+					f.chunkTotal[i] = msg.Size - off
+				} else {
+					f.chunkTotal[i] = base
+				}
+				off += f.chunkTotal[i]
+			}
 		}
 		m.files[msg.ID] = f
 		m.order = append(m.order, msg.ID)
@@ -323,8 +346,9 @@ func (m Model) renderFile(f *fileState) string {
 	}
 	b.WriteByte('\n')
 
-	// Worker bars.
-	if m.showWorkers && f.workers > 1 && f.status == StatusActive {
+	// Worker bars (suppressed in unified mode — chunks are already shown
+	// inline in the main bar).
+	if m.showWorkers && m.barMode != BarModeUnified && f.workers > 1 && f.status == StatusActive {
 		b.WriteString(m.renderWorkerRow(f))
 		b.WriteByte('\n')
 	}
@@ -351,7 +375,15 @@ func (m Model) renderMainBar(f *fileState, done bool) string {
 
 	var bar string
 	var ratio float64
-	if f.size > 0 {
+	useUnified := m.barMode == BarModeUnified && f.size > 0 && f.workers > 0
+	if useUnified {
+		chunks := make([]ChunkRange, f.workers)
+		for i := range chunks {
+			chunks[i] = ChunkRange{Offset: f.chunkOffset[i], Size: f.chunkTotal[i]}
+		}
+		bar = renderUnifiedBar(barW, f.size, chunks, f.downloaded, done, m.styles)
+		ratio = float64(f.total()) / float64(f.size)
+	} else if f.size > 0 {
 		ratio = float64(f.total()) / float64(f.size)
 		bar = renderBar(barW, ratio, m.styles)
 	} else if done {

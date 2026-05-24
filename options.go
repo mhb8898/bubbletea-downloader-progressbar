@@ -6,8 +6,29 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
+// BarMode controls how the main progress bar visualises workers/chunks.
+type BarMode int
+
+const (
+	// BarModeWorkers renders one continuous progress bar showing overall
+	// progress, followed by a row of per-worker mini bars. This is the
+	// default and is best for many small workers.
+	BarModeWorkers BarMode = iota
+
+	// BarModeUnified renders a single bar that represents the whole file
+	// byte-range, with each worker filling its own slice in place and red
+	// separators at chunk boundaries (IDM-style). Requires a known Size.
+	// Falls back to BarModeWorkers when Size is unknown.
+	BarModeUnified
+)
+
 // Option configures a Model.
 type Option func(*Model)
+
+// WithBarMode selects the main bar visualisation. Defaults to BarModeWorkers.
+func WithBarMode(m BarMode) Option {
+	return func(mod *Model) { mod.barMode = m }
+}
 
 // WithWidth sets the total rendering width in cells. Defaults to 80.
 func WithWidth(w int) Option {
@@ -62,6 +83,7 @@ type Styles struct {
 	Done      lipgloss.Style
 	Error     lipgloss.Style
 	Separator lipgloss.Style
+	Boundary  lipgloss.Style // chunk-boundary marker in unified bar mode
 }
 
 // DefaultStyles returns a pleasant default style set.
@@ -79,5 +101,6 @@ func DefaultStyles() Styles {
 		Done:      lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("42")),
 		Error:     lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("196")),
 		Separator: lipgloss.NewStyle().Foreground(lipgloss.Color("240")),
+		Boundary:  lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("196")),
 	}
 }

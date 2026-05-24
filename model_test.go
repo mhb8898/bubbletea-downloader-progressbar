@@ -91,6 +91,39 @@ func TestRemoveFile(t *testing.T) {
 	}
 }
 
+func TestUnifiedBarRenders(t *testing.T) {
+	m := New(WithWidth(80), WithBarMode(BarModeUnified))
+	m = dispatch(m, AddFileMsg{ID: "u", Name: "iso.bin", Size: 1000, Workers: 4})
+	// each worker downloads half its chunk → 50% overall
+	for w := 0; w < 4; w++ {
+		m = dispatch(m, ChunkProgressMsg{FileID: "u", WorkerID: w, Downloaded: 125, ChunkTotal: 250})
+	}
+	out := m.View()
+	if !strings.Contains(out, "50.0%") {
+		t.Errorf("expected 50.0%% in unified view; got:\n%s", out)
+	}
+	// At least one boundary character should be present for non-first chunks.
+	if !strings.ContainsRune(out, '│') {
+		t.Errorf("expected chunk boundary marker '│' in output; got:\n%s", out)
+	}
+}
+
+func TestExplicitChunkLayoutStored(t *testing.T) {
+	m := New(WithBarMode(BarModeUnified))
+	chunks := []ChunkRange{
+		{Offset: 0, Size: 100},
+		{Offset: 100, Size: 300},
+		{Offset: 400, Size: 600},
+	}
+	m = dispatch(m, AddFileMsg{ID: "x", Name: "x", Size: 1000, Workers: 3, Chunks: chunks})
+	f := m.files["x"]
+	for i := range chunks {
+		if f.chunkOffset[i] != chunks[i].Offset || f.chunkTotal[i] != chunks[i].Size {
+			t.Fatalf("chunk %d not stored correctly: got offset=%d size=%d", i, f.chunkOffset[i], f.chunkTotal[i])
+		}
+	}
+}
+
 func TestIndeterminateRenders(t *testing.T) {
 	m := New(WithWidth(80))
 	m = dispatch(m, AddFileMsg{ID: "u", Name: "unknown.bin", Size: 0, Workers: 1})

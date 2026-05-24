@@ -87,6 +87,118 @@ func renderWorkerBar(width int, ratio float64, styles Styles) string {
 		styles.BarEmpty.Render(strings.Repeat("░", width-filled))
 }
 
+// renderUnifiedBar renders an IDM-style bar of total width `width` cells
+// where each chunk fills its own slice of the file's byte range in place,
+// with red boundary markers at chunk starts.
+//
+// chunks[i] gives the (offset, size) of worker i; downloaded[i] is its
+// cumulative bytes. `done` forces all chunks to display as fully filled.
+func renderUnifiedBar(
+	width int,
+	size int64,
+	chunks []ChunkRange,
+	downloaded []int64,
+	done bool,
+	styles Styles,
+) string {
+	if width < 1 || size <= 0 || len(chunks) == 0 {
+		return ""
+	}
+
+	type cell struct {
+		ch rune
+		st *lipgloss.Style
+	}
+	cells := make([]cell, width)
+	empty := styles.BarEmpty
+	full := styles.BarFull
+	tip := styles.BarTip
+	boundary := styles.Boundary
+	for i := range cells {
+		cells[i] = cell{ch: '░', st: &empty}
+	}
+
+	const eighths = " ▏▎▍▌▋▊▉█"
+	wf := float64(width)
+	sf := float64(size)
+
+	for i, c := range chunks {
+		if c.Size <= 0 {
+			continue
+		}
+		startCell := float64(c.Offset) / sf * wf
+		endCell := float64(c.Offset+c.Size) / sf * wf
+		dl := downloaded[i]
+		if done || dl > c.Size {
+			dl = c.Size
+		}
+		doneCell := float64(c.Offset+dl) / sf * wf
+
+		// Fill cells in [floor(startCell), ceil(endCell)).
+		sCellInt := int(startCell)
+		eCellInt := int(endCell)
+		if endCell > float64(eCellInt) {
+			eCellInt++
+		}
+		if eCellInt > width {
+			eCellInt = width
+		}
+
+		for ci := sCellInt; ci < eCellInt; ci++ {
+			cellStart := float64(ci)
+			cellEnd := float64(ci + 1)
+			// chunk coverage of this cell (clamp to chunk range)
+			coverStart := cellStart
+			if startCell > coverStart {
+				coverStart = startCell
+			}
+			coverEnd := cellEnd
+			if endCell < coverEnd {
+				coverEnd = endCell
+			}
+			if coverEnd <= coverStart {
+				continue
+			}
+			// filled portion of the chunk coverage in this cell
+			fillEnd := doneCell
+			if fillEnd > coverEnd {
+				fillEnd = coverEnd
+			}
+			fillStart := coverStart
+			if fillStart > fillEnd {
+				fillStart = fillEnd
+			}
+			filledFrac := fillEnd - fillStart
+			if filledFrac >= (coverEnd - coverStart) {
+				// fully filled by this chunk
+				cells[ci] = cell{ch: '█', st: &full}
+			} else if filledFrac > 0 {
+				// partial fill: render eighths anchored at left of cell
+				e := int(filledFrac * 8)
+				if e < 1 {
+					e = 1
+				}
+				if e > 8 {
+					e = 8
+				}
+				cells[ci] = cell{ch: []rune(eighths)[e], st: &tip}
+			}
+			// else: keep empty
+		}
+
+		// Boundary marker on the chunk-start cell for non-first chunks.
+		if i > 0 && sCellInt < width {
+			cells[sCellInt] = cell{ch: '│', st: &boundary}
+		}
+	}
+
+	var b strings.Builder
+	for _, cl := range cells {
+		b.WriteString(cl.st.Render(string(cl.ch)))
+	}
+	return b.String()
+}
+
 // padRight pads s with spaces to visual width w.
 func padRight(s string, w int) string {
 	vw := lipgloss.Width(s)
