@@ -1,19 +1,3 @@
-// Package dlprogress provides a reusable Bubble Tea TUI for visualising
-// concurrent file downloads. It is NOT a downloader: you drive it by
-// sending messages (AddFileMsg, ChunkProgressMsg, FileDoneMsg, etc.)
-// from your own download goroutines, and it renders the progress.
-//
-// Typical usage:
-//
-//	m := dlprogress.New(dlprogress.WithWidth(100))
-//	p := tea.NewProgram(m)
-//
-//	// in your downloader goroutines:
-//	p.Send(dlprogress.AddFileMsg{ID: "f1", Name: "ubuntu.iso", Size: size, Workers: 16})
-//	p.Send(dlprogress.ChunkProgressMsg{FileID: "f1", WorkerID: 3, Downloaded: n, ChunkTotal: ct})
-//	p.Send(dlprogress.FileDoneMsg{FileID: "f1"})
-//
-//	if _, err := p.Run(); err != nil { ... }
 package dlprogress
 
 import (
